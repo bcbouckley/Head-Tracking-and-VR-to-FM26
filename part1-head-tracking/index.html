@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Head-Tracked 3D Window</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 13px/1.4 system-ui, sans-serif; color: #eee; }
+  canvas#c { display: block; width: 100vw; height: 100vh; }
+  button, select, input { font: inherit; color: #eee; background: #2b2f38; border: 1px solid #444; border-radius: 4px; }
+  button { padding: 5px 10px; cursor: pointer; }
+  button.on, button.primary { background: #2d6cdf; border-color: #2d6cdf; }
+  select { padding: 3px 4px; }
+
+  /* ---------- panel ---------- */
+  #panel { position: fixed; top: 10px; left: 10px; width: 270px; max-height: calc(100vh - 20px); overflow-y: auto; box-sizing: border-box;
+           background: rgba(20,20,24,.9); border: 1px solid #333; border-radius: 8px; padding: 10px 12px; }
+  #panel.hidden { display: none; }
+  #panel h1 { font-size: 14px; margin: 0 0 6px; }
+  #panel label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 5px 0; }
+  #panel input[type=range] { width: 110px; }
+  #panel .val { width: 36px; text-align: right; color: #9cf; font-variant-numeric: tabular-nums; }
+  .row { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+  #readout { font-family: ui-monospace, monospace; color: #9cf; margin-top: 6px; white-space: pre; }
+  #status { color: #fc6; margin-top: 4px; min-height: 1.4em; }
+  #preview { position: fixed; right: 10px; bottom: 10px; width: 240px; border: 1px solid #333; border-radius: 6px; display: none; }
+  .sect { color: #aaa; font-weight: 600; margin: 10px 0 2px; border-top: 1px solid #333; padding-top: 6px; }
+  .hint { color: #888; font-size: 12px; margin-top: 6px; }
+
+  /* ---------- game mode ---------- */
+  #game { position: fixed; inset: 0; padding: 14px 16px; overflow-y: auto; background: #0d0f14; }
+  #game[hidden] { display: none; }
+  #game h1 { font-size: 16px; margin: 0 0 4px; }
+  #gamePreview { width: 100%; max-width: 400px; border-radius: 6px; border: 1px solid #333; margin-top: 8px; display: block; }
+  #gameLive { font-family: ui-monospace, monospace; color: #9cf; white-space: pre-wrap; margin-top: 8px; }
+
+  /* ---------- setup ---------- */
+  #setup { position: fixed; inset: 0; background: #0d0f14; overflow-y: auto; z-index: 10; }
+  #setup[hidden] { display: none; }
+  .setup-wrap { max-width: 1400px; margin: 0 auto; padding: 20px 24px 40px; }
+  .setup-wrap h1 { font-size: 22px; margin: 0 0 4px; }
+  .setup-wrap .lead { color: #aaa; margin: 0 0 16px; }
+  .setup-grid { display: grid; grid-template-columns: minmax(330px, 400px) 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 900px) { .setup-grid { grid-template-columns: 1fr; } }
+  fieldset { border: 1px solid #2c3140; border-radius: 8px; margin: 0 0 14px; padding: 8px 14px 12px; }
+  legend { color: #9cf; font-weight: 600; padding: 0 6px; }
+  .f { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 10px; margin: 7px 0; }
+  .f input[type=number], .f select { width: 100%; box-sizing: border-box; padding: 4px 6px; }
+  .f input[type=checkbox] { justify-self: start; width: 18px; height: 18px; }
+  .f small, .note { display: block; color: #889; font-size: 12px; }
+  .views { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 1200px) { .views { grid-template-columns: 1fr; } }
+  .view-box { background: #11141b; border: 1px solid #2c3140; border-radius: 8px; padding: 10px; }
+  .view-box h2 { font-size: 14px; margin: 0 0 6px; color: #ccd; }
+  .view-box svg { width: 100%; height: auto; display: block; font-family: system-ui, sans-serif; }
+  #advice { list-style: none; padding: 0; margin: 0; }
+  #advice li { display: grid; grid-template-columns: 22px 1fr; padding: 6px 0; border-bottom: 1px solid #1d212b; }
+  #advice li span { font-weight: 700; }
+  #advice .ok span { color: #46d17a; } #advice .warn span { color: #f0b429; } #advice .bad span { color: #ff5c5c; } #advice .info span { color: #778; }
+  #advice .bad { color: #ffb3b3; }
+  #setupPreview { width: 100%; max-width: 480px; border-radius: 6px; border: 1px solid #333; display: none; margin-top: 8px; }
+  #setupLive { font-family: ui-monospace, monospace; color: #9cf; white-space: pre; margin-top: 6px; min-height: 2.8em; }
+  #calibMsg { color: #fc6; margin-top: 6px; min-height: 1.4em; }
+  ol.steps { padding-left: 18px; margin: 6px 0; color: #ccd; }
+  ol.steps li { margin: 4px 0; }
+  .actions { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<canvas id="preview" width="320" height="180"></canvas>
+<video id="video" playsinline muted style="display:none"></video>
+
+<!-- ======================= SETUP ======================= -->
+<div id="setup" hidden>
+ <div class="setup-wrap">
+  <h1>Set up your screen and camera</h1>
+  <p class="lead">The 3D effect is only correct when the app knows where the screen, the camera and your eyes are. Measure with a tape measure. The drawings update as you type.</p>
+  <div class="setup-grid">
+   <div>
+    <fieldset>
+     <legend>1. Screen</legend>
+     <div class="f"><label>Model</label><select data-key="screenPreset"></select></div>
+     <div class="f"><label>Visible picture width (cm)</label><input type="number" step="0.1" data-key="screenWcm"></div>
+     <div class="f"><label>Visible picture height (cm)</label><input type="number" step="0.1" data-key="screenHcm"></div>
+     <span class="note">Measure the lit picture area only, not the black frame around it.</span>
+    </fieldset>
+
+    <fieldset>
+     <legend>2. Camera</legend>
+     <div class="f"><label>Camera type</label><select data-key="camPreset"></select></div>
+     <div class="f"><label>Camera device</label><select data-key="camId"></select></div>
+     <div class="f"><label>Resolution</label><select data-key="res">
+       <option value="1920x1080">1920 × 1080 (best)</option>
+       <option value="1280x720">1280 × 720</option>
+       <option value="640x480">640 × 480 (fastest)</option>
+     </select></div>
+     <div class="f"><label>Horizontal field of view (°)<small>Calibration sets this</small></label><input type="number" step="0.1" data-key="fovDeg"></div>
+     <div class="f"><label>Mirrored picture<small>Calibration step 4 tells you</small></label><input type="checkbox" data-key="mirror"></div>
+    </fieldset>
+
+    <fieldset>
+     <legend>3. Camera position</legend>
+     <div class="f"><label>Edge</label><select data-key="camPos">
+       <option value="bottom">Bottom edge</option>
+       <option value="top">Top edge</option>
+       <option value="left">Left edge</option>
+       <option value="right">Right edge</option>
+     </select></div>
+     <div class="f"><label>Gap from picture edge to lens (cm)</label><input type="number" step="0.5" data-key="camGapCm"></div>
+     <div class="f"><label>Lens from middle of edge (cm)<small>+ = right or up</small></label><input type="number" step="0.5" data-key="camSlideCm"></div>
+     <div class="f"><label>Lens in front of screen (cm)<small>Towards you</small></label><input type="number" step="0.5" data-key="camFrontCm"></div>
+     <div class="f"><label>Tilt up (°)<small>Calibration sets this</small></label><input type="number" step="0.5" data-key="camTiltDeg"></div>
+     <div class="f"><label>Turn to your right (°)<small>Calibration sets this</small></label><input type="number" step="0.5" data-key="camYawDeg"></div>
+     <button id="btnBestAim">Point at my head</button>
+     <span class="note">Sets the tilt and turn that point the lens at your planned eye position.</span>
+    </fieldset>
+
+    <fieldset>
+     <legend>4. You</legend>
+     <div class="f"><label>Distance from screen to eyes (cm)</label><input type="number" step="1" data-key="viewDistCm"></div>
+     <div class="f"><label>Eye height above picture centre (cm)<small>Negative = below the centre</small></label><input type="number" step="1" data-key="eyeHeightCm"></div>
+     <div class="f"><label>Distance between pupils (mm)<small>Adult average: 63</small></label><input type="number" step="0.5" data-key="ipdMm"></div>
+    </fieldset>
+   </div>
+
+   <div>
+    <div class="views">
+     <div class="view-box"><h2>Front view</h2><div id="svgFront"></div></div>
+     <div class="view-box"><h2>Side view</h2><div id="svgSide"></div></div>
+    </div>
+
+    <div class="view-box" style="margin-top:16px">
+     <h2>Advice</h2>
+     <ul id="advice"></ul>
+    </div>
+
+    <div class="view-box" style="margin-top:16px">
+     <h2>Calibrate (recommended)</h2>
+     <ol class="steps">
+      <li>Start the camera. Select your phone in <b>Camera device</b> if it is not the default.</li>
+      <li>Sit at the distance and eye height in section 4. Measure the distance with a tape. Sit straight in front of the middle of the screen and look at it.</li>
+      <li>Select <b>Calibrate</b> and keep still for about 2 seconds. This sets the field of view, tilt and turn.</li>
+      <li>Move your head to the right. The red dot in the front view must move right. If it moves left, select <b>Mirrored picture</b> and calibrate again.</li>
+     </ol>
+     <div class="actions">
+      <button id="btnSetupCam">Start camera</button>
+      <button id="btnCalibrate">Calibrate</button>
+     </div>
+     <div id="setupCamStatus" class="note"></div>
+     <canvas id="setupPreview" width="480" height="270"></canvas>
+     <div id="setupLive"></div>
+     <div id="calibMsg"></div>
+    </div>
+
+    <div class="actions" style="margin-top:18px">
+     <button id="btnStartCam" class="primary">Start the 3D view with head tracking</button>
+     <button id="btnStartMouse">Start with the mouse</button>
+    </div>
+    <p class="note">In the 3D view, press F11 for full screen. The effect is only correct in full screen.</p>
+   </div>
+  </div>
+ </div>
+</div>
+
+<!-- ======================= GAME MODE ======================= -->
+<div id="game" hidden>
+  <h1>FM26 head tracker</h1>
+  <p class="note">Keep this window open. You can put FM26 in front of it, but do not minimise this window.</p>
+  <canvas id="gamePreview" width="400" height="225"></canvas>
+  <div id="gameLive"></div>
+  <div id="gameCamStatus" class="note"></div>
+  <div class="actions"><button id="btnGameSetup">Setup and calibration</button></div>
+</div>
+
+<!-- ======================= PANEL ======================= -->
+<div id="panel">
+  <h1>Head-Tracked 3D Window</h1>
+  <div class="row">
+    <button id="btnMouse" class="on">Mouse</button>
+    <button id="btnCam">Webcam</button>
+    <button id="btnSetup">Setup</button>
+    <select id="scene">
+      <option value="targets">Targets</option>
+      <option value="pitch">Pitch</option>
+    </select>
+  </div>
+  <div class="sect">Tracking</div>
+  <label>Still smoothing <input id="minCutoff" type="range" min="0.1" max="5" step="0.1"><span class="val"></span></label>
+  <label>Fast response <input id="beta" type="range" min="0" max="40" step="1"><span class="val"></span></label>
+  <label>Exaggerate <input id="exaggerate" type="range" min="0.5" max="3" step="0.1"><span class="val"></span></label>
+  <label>Show camera <input id="showPreview" type="checkbox"></label>
+  <label>Send to game (FM26) <input id="sendToGame" type="checkbox"></label>
+  <div class="sect">Targets scene</div>
+  <label>Pop-out (% of distance) <input id="popOutPct" type="range" min="10" max="60" step="5"><span class="val"></span></label>
+  <div class="sect">Pitch scene</div>
+  <label>Pitch at the glass (%) <input id="pitchAnchor" type="range" min="0" max="50" step="5"><span class="val"></span></label>
+  <div id="status"></div>
+  <div id="readout"></div>
+  <div class="hint">F11 = full screen. H = hide panel. C = set centre here, R = reset centre. Mouse mode: wheel = distance.</div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

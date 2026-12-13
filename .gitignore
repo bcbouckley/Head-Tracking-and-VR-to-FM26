@@ -1,0 +1,13 @@
+# Build output (contains local paths)
+bin/
+obj/
+
+# Personal screen, camera and calibration settings
+part1-head-tracking/settings.json
+
+# Local tool settings
+.claude/
+.obsidian/
+
+# Third-party reference code, not ours to publish
+WiiMultipointGrid/
